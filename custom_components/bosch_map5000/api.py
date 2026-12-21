@@ -190,6 +190,18 @@ class MAP5000Client:
         """Get system incidents."""
         return await self.request("GET", "/inc")
 
+    async def get_config(self) -> Dict[str, Any]:
+        """Get panel configuration including area and device names."""
+        return await self.request("GET", "/config")
+
+    async def get_infrastructure(self) -> Dict[str, Any]:
+        """Get infrastructure tree including device names."""
+        return await self.request("GET", "/infrastructure")
+
+    async def get_panel(self) -> Dict[str, Any]:
+        """Get panel status including last configuration update timestamp."""
+        return await self.request("GET", "/panel")
+
     async def execute_command(self, endpoint: str, command: str) -> Dict[str, Any]:
         """Execute a specific command on an endpoint."""
         # Ensure leading slash

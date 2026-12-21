@@ -6,6 +6,8 @@ LOGGER = logging.getLogger(__package__)
 
 CONF_POLL_INTERVAL = "poll_interval"
 DEFAULT_POLL_INTERVAL = 30
+DEFAULT_NAME_REFRESH_INTERVAL = 300
+MIN_NAME_REFRESH_COOLDOWN = 60
 DEFAULT_PORT = 443
 
 CONF_ZIP_PATH = "file_path"
@@ -20,6 +22,9 @@ RESOURCE_DEVICES = "/devices"
 RESOURCE_INCIDENTS = "/inc"
 RESOURCE_OUTPUTS = "/outputs"
 RESOURCE_POINTS = "/points"
+RESOURCE_CONFIG = "/config"
+RESOURCE_INFRASTRUCTURE = "/infrastructure"
+RESOURCE_PANEL = "/panel"
 
 # Attributes
 ATTR_SIID = "siid"

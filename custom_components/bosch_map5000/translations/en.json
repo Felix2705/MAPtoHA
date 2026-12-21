@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Bosch MAP5000 Alarm System",
-        "description": "Enter the connection details for your MAP5000 panel and optionally the path to your export file (.xml or .zip).",
+        "description": "Enter the connection details for your MAP5000 panel. Detector and area names are fetched automatically from the panel (XML/ZIP is optional).",
         "data": {
           "host": "IP Address / Hostname",
           "port": "Port",
@@ -26,7 +26,7 @@
     "step": {
       "init": {
         "title": "Adjust MAP5000 Options",
-        "description": "Here you can set the path to your plain name export file (.xml or .zip).",
+        "description": "Plain-text names are fetched automatically from the MAP5000 panel. Optionally configure a local XML/ZIP fallback file and the polling interval here.",
         "data": {
           "file_path": "Path to XML/ZIP export file (e.g. /config/ld_all_cfg_001.xml)",
           "file_password": "Password (only needed if ZIP is password protected)",

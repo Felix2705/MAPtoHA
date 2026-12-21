@@ -21,42 +21,89 @@ def normalize_siid(siid: str) -> str:
             norm_parts.append(p)
     return ".".join(norm_parts)
 
+def _store_siid_name(mapping: dict, siid: str | None, name: str | None) -> None:
+    """Store raw, normalized, and slash-prefixed SIID name keys in mapping."""
+    if not siid or not name:
+        return
+    clean_name = str(name).strip()
+    if not clean_name:
+        return
+    raw_siid = str(siid)
+    norm_siid = normalize_siid(raw_siid)
+    mapping[raw_siid] = clean_name
+    mapping[norm_siid] = clean_name
+    mapping[f"/{norm_siid}"] = clean_name
+
+
+def _iter_config_items(value) -> list[dict]:
+    """Normalize a config section to a list of dicts (supports list or single dict)."""
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if isinstance(value, dict):
+        return [value]
+    return []
+
+
 def parse_xml_bytes(content: bytes, mapping: dict):
     """Extract SIIDs and Names from XML content into mapping dictionary."""
     try:
         root = ET.fromstring(content)
         for pkg in root.iter("Config_Package"):
-            siid = pkg.attrib.get("SIID")
-            name = pkg.attrib.get("Name")
-            if siid and name:
-                norm_siid = normalize_siid(siid)
-                mapping[siid] = name
-                mapping[norm_siid] = name
-                mapping[f"/{norm_siid}"] = name
+            _store_siid_name(mapping, pkg.attrib.get("SIID"), pkg.attrib.get("Name"))
     except Exception as e:
         LOGGER.debug("Error parsing XML bytes: %s", e)
+
+
+def parse_config_dict(data: dict, mapping: dict | None = None) -> dict:
+    """Extract SIIDs and plain-text names from a MAP5000 /config JSON response."""
+    if mapping is None:
+        mapping = {}
+    if not isinstance(data, dict):
+        return mapping
+
+    for section in (
+        "areaConfiguration",
+        "internalProgramsConfiguration",
+        "deviceConfiguration",
+    ):
+        for item in _iter_config_items(data.get(section)):
+            _store_siid_name(
+                mapping, item.get("siid") or item.get("@self"), item.get("name")
+            )
+    return mapping
+
+
+def parse_infrastructure_dict(data: dict, mapping: dict | None = None) -> dict:
+    """Recursively extract SIIDs and names from a MAP5000 /infrastructure JSON response."""
+    if mapping is None:
+        mapping = {}
+    if not isinstance(data, dict):
+        return mapping
+
+    def _walk(node) -> None:
+        if isinstance(node, list):
+            for entry in node:
+                _walk(entry)
+            return
+        if not isinstance(node, dict):
+            return
+        _store_siid_name(
+            mapping, node.get("siid") or node.get("@self"), node.get("name")
+        )
+        for child_key in ("list", "devices", "points", "outputs"):
+            if child_key in node:
+                _walk(node.get(child_key))
+
+    _walk(data)
+    return mapping
+
 
 def parse_json_bytes(content: bytes, mapping: dict):
     """Extract SIIDs and Names from JSON content into mapping dictionary."""
     try:
         data = json.loads(content)
-        for area in data.get("areaConfiguration", []):
-            siid = area.get("siid")
-            name = area.get("name")
-            if siid and name:
-                norm_siid = normalize_siid(siid)
-                mapping[siid] = name
-                mapping[norm_siid] = name
-                mapping[f"/{norm_siid}"] = name
-
-        for device in data.get("deviceConfiguration", []):
-            siid = device.get("siid")
-            name = device.get("name")
-            if siid and name:
-                norm_siid = normalize_siid(siid)
-                mapping[siid] = name
-                mapping[norm_siid] = name
-                mapping[f"/{norm_siid}"] = name
+        parse_config_dict(data, mapping)
+        parse_infrastructure_dict(data, mapping)
     except Exception as e:
         LOGGER.debug("Error parsing JSON bytes: %s", e)
 

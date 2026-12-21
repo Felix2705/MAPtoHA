@@ -53,16 +53,23 @@ class MAP5000DeviceSensor(CoordinatorEntity, BinarySensorEntity):
         
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{siid}"
         
-        # Name from ZIP if available, else fallback
-        self._attr_name = coordinator.names_mapping.get(siid, device_data.get("name", f"Device {siid}"))
+        initial_name = coordinator.get_name(siid, device_data.get("name", f"Device {siid}"))
         
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._siid)},
-            "name": self._attr_name,
+            "name": initial_name,
             "manufacturer": "Bosch",
             "model": "MAP5000 Device",
             "via_device": (DOMAIN, coordinator.config_entry.entry_id),
         }
+
+    @property
+    def name(self) -> str:
+        """Return the dynamic name of the detector."""
+        device_data = self.coordinator.devices.get(self._siid, {})
+        return self.coordinator.get_name(
+            self._siid, device_data.get("name", f"Device {self._siid}")
+        )
 
     def _determine_device_class(self, device_data: dict, name: str) -> BinarySensorDeviceClass:
         """Determine binary sensor device class strictly from MAP5000 @self URL, @type array, and name."""
@@ -108,7 +115,7 @@ class MAP5000DeviceSensor(CoordinatorEntity, BinarySensorEntity):
     def device_class(self) -> BinarySensorDeviceClass | None:
         """Return the class of this binary sensor."""
         device_data = self.coordinator.devices.get(self._siid, {})
-        return self._determine_device_class(device_data, self._attr_name)
+        return self._determine_device_class(device_data, self.name or "")
 
     @property
     def available(self) -> bool:

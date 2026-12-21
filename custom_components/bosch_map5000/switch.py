@@ -70,7 +70,7 @@ class MAP5000ChimeSwitch(CoordinatorEntity, SwitchEntity):
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{siid}_chime"
         self._attr_name = "Chime"
 
-        area_name = coordinator.names_mapping.get(siid, area_data.get("name", f"Area {siid}"))
+        area_name = coordinator.get_name(siid, area_data.get("name", f"Area {siid}"))
 
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._siid)},
@@ -116,7 +116,7 @@ class MAP5000DeviceEnableSwitch(CoordinatorEntity, SwitchEntity):
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{siid}_enable"
         self._attr_name = "Aktiviert"
 
-        dev_name = coordinator.names_mapping.get(siid, device_data.get("name", f"Gerät {siid}"))
+        dev_name = coordinator.get_name(siid, device_data.get("name", f"Gerät {siid}"))
 
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._siid)},
@@ -162,7 +162,7 @@ class MAP5000OutputSwitch(CoordinatorEntity, SwitchEntity):
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{siid}_output"
         self._attr_name = "Schaltausgang"
 
-        dev_name = coordinator.names_mapping.get(siid, device_data.get("name", f"Ausgang {siid}"))
+        dev_name = coordinator.get_name(siid, device_data.get("name", f"Ausgang {siid}"))
 
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._siid)},

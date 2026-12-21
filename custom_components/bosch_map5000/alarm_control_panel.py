@@ -61,16 +61,23 @@ class MAP5000Area(CoordinatorEntity, AlarmControlPanelEntity):
         # Unique ID based on entry ID and SIID
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{siid}"
         
-        # Name from ZIP if available, else fallback
-        self._attr_name = coordinator.names_mapping.get(siid, area_data.get("name", f"Area {siid}"))
+        initial_name = coordinator.get_name(siid, area_data.get("name", f"Area {siid}"))
 
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._siid)},
-            "name": self._attr_name,
+            "name": initial_name,
             "manufacturer": "Bosch",
             "model": "MAP5000 Area",
             "via_device": (DOMAIN, coordinator.config_entry.entry_id),
         }
+
+    @property
+    def name(self) -> str:
+        """Return the dynamic name of the area."""
+        area_data = self.coordinator.areas.get(self._siid, self._area_data)
+        return self.coordinator.get_name(
+            self._siid, area_data.get("name", f"Area {self._siid}")
+        )
 
     @property
     def available(self) -> bool:

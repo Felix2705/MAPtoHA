@@ -1,0 +1,167 @@
+# BOSCH MAP5000 REST-API & HOMEMANAGER / HOME ASSISTANT INTEGRATION SPECIFICATION
+================================================================================
+
+Diese Dokumentation enthält alle verifizierten technischen Parameter, Befehle, Authentifizierungsdetails und Übersetzungsmethoden für die Bosch MAP5000 Alarmzentrale. Sie dient als vollständiges Referenzdokument für Entwickler und KI-Assistenten.
+
+--------------------------------------------------------------------------------
+1. NETZWERK & AUTHENTIFIZIERUNG (REST-API)
+--------------------------------------------------------------------------------
+- Protokoll: HTTPS (Standard-Port 443)
+- TLS / SSL: Verwendet ein eigenes (Self-Signed) Zertifikat der Zentrale. SSL-Zertifikatsprüfung muss in der Client-Bibliothek deaktiviert werden (verify_ssl=False).
+- Authentifizierungsverfahren: HTTP Digest Authentication
+- Standard-Zugangsdaten (Beispiel):
+  - Username: BoschST99
+  - Password: Bosch1357!
+- Besondere Digest-Auth Parameter:
+  - Bei aiohttp / custom HTTP-Clients muss der Digest-Header strikt gehandhabt werden (z. B. qop="auth" in Anführungszeichen).
+  - Digest Authentication Realm & Nonce werden von der MAP5000 bei der ersten 401 Unauthorized Response mitgeliefert.
+
+--------------------------------------------------------------------------------
+2. REST-API ENDPUNKTE & RESSOURCEN
+--------------------------------------------------------------------------------
+- Basis-URL: https://<IP-DER-ANLAGE>
+
+Haupt-Endpunkte:
+1. System-Beschreibung: GET /desc
+   - Liefert allgemeine Systeminformationen, Seriennummer und Softwareversion.
+2. Bereiche (Areas): GET /areas
+   - Liefert Liste aller Scharfschaltbereiche.
+   - Bereichs-Eigenschaften: armed (bool), alarm (bool), chime_active (bool), incs (list)
+3. Geräte & Melder (Devices & Points): GET /devices
+   - Liefert Liste aller Melder, Ausgänge, Netzteile, Gateways, Bedieneinheiten.
+   - Identifikationsfeld (Unique SIID Pfad): "@self" (z. B. "/1.1.Point.1001.8", "/1.1.Output.12001.8")
+   - Typen-Feld: "@type" (Array von Schnittstellen-Strings, z. B. ["IN.dsbl.1", "IN.dev.1", "IN.point.1", "IN.fireDetector.1"])
+
+--------------------------------------------------------------------------------
+3. STEUERBEFEHLE (POST REQUESTS & PAYLOAD)
+--------------------------------------------------------------------------------
+WICHTIGSTE ERKENNTNIS FÜR BEFEHLE:
+- Die Bosch MAP5000 REST-API akzeptiert Befehle ZWINGEND mit dem JSON-Schlüssel "@cmd" (mit Klammeraffe `@`).
+- Der Schlüssel "command" ohne `@` wird von der Anlage mit HTTP 400 Bad Request abgelehnt!
+- Erfolgreiche Antwort der Anlage: HTTP 202 ACCEPTED
+
+Verifizierte Befehlssyntax (HTTP POST auf den jeweiligen `@self` Pfad):
+
+A) Bereiche Scharf- / Unscharfschalten:
+   - Scharfschalten: POST /1.1.ControlPanelArea.1.1  Payload: {"@cmd": "ARM"}
+   - Unscharfschalten: POST /1.1.ControlPanelArea.1.1 Payload: {"@cmd": "DISARM"}
+
+B) Melder & Geräte Sperren / Freigeben (Enable / Disable):
+   - Melder / Gerät Sperren:   POST /1.1.Point.1001.8   Payload: {"@cmd": "DISABLE"}
+   - Melder / Gerät Freigeben: POST /1.1.Point.1001.8   Payload: {"@cmd": "ENABLE"}
+   (Funktioniert für alle Points, FireDetectors, PowerSupplies, Gateways, die das Feld "enabled": true/false besitzen).
+
+C) Schaltausgänge Schalten (Outputs ON / OFF):
+   - Ausgang Einschalten: POST /1.1.Output.12001.8 Payload: {"@cmd": "ON"}
+   - Ausgang Ausschalten: POST /1.1.Output.12001.8 Payload: {"@cmd": "OFF"}
+
+D) Chime-Modus (Türgong):
+   - Chime Aktivieren:   POST /1.1.ControlPanelArea.1.1 Payload: {"@cmd": "STARTCHIMEMODE"}
+   - Chime Deaktivieren: POST /1.1.ControlPanelArea.1.1 Payload: {"@cmd": "STOPCHIMEMODE"}
+
+--------------------------------------------------------------------------------
+4. KLARNAMEN-ÜBERSETZUNG (DIREKT PER REST-API + OPTIONAL RPS-EXPORT XML & ZIP)
+--------------------------------------------------------------------------------
+Primäre Methode (Automatisch direkt von der Zentrale):
+- `GET /config` liefert `areaConfiguration`, `internalProgramsConfiguration` und `deviceConfiguration` mit `siid` und `name`.
+- `GET /infrastructure` dient als Fallback/Ergänzung für verschachtelte Gerätebäume (`list` -> `devices`).
+- Die Namen werden beim Start, zyklisch alle 300 Sekunden (5 Minuten, gemäß Bosch API-Limit) sowie bei neu auftretenden SIIDs (mit 60s Cooldown) automatisch aktualisiert und in der Home Assistant Device Registry synchronisiert.
+
+Optionale lokale Export-Dateien (Fallback):
+1. Einzelne XML-Datei: `ld_all_cfg_001.xml` (oder `area_cfg_001.xml` für Bereiche)
+2. Passwortgeschützte ZIP-Datei: `Publish_YYYY-MM-DD_HH-MM-SS.zip` (Enthält `panel_cfg_compact.json` oder XML-Dateien).
+
+SIID-NORMALISIERUNGSREGEL (EXTREM WICHTIG):
+- Die RPS-Export-Dateien enthalten SIIDs mit führenden Nullen (z. B. "1.1.Point.01001.008").
+- Die REST-API der MAP5000 liefert SIIDs OHNE führende Nullen (z. B. "1.1.Point.1001.8" oder "/1.1.Point.1001.8").
+- Um ein perfektes Matching zu garantieren, MÜSSEN die Zahlenblöcke der SIID normalisiert werden:
+  `01001.008` -> `1001.8`
+
+Parsing-Algorithmus (Python Reference):
+```python
+import xml.etree.ElementTree as ET
+
+def normalize_siid(siid: str) -> str:
+    if not siid:
+        return ""
+    siid_clean = siid.lstrip("/")
+    parts = siid_clean.split(".")
+    norm_parts = [str(int(p)) if p.isdigit() else p for p in parts]
+    return ".".join(norm_parts)
+
+def parse_xml_content(xml_bytes: bytes) -> dict:
+    mapping = {}
+    root = ET.fromstring(xml_bytes)
+    for pkg in root.iter("Config_Package"):
+        siid = pkg.attrib.get("SIID")
+        name = pkg.attrib.get("Name")
+        if siid and name:
+            norm = normalize_siid(siid)
+            mapping[siid] = name
+            mapping[norm] = name
+            mapping[f"/{norm}"] = name
+    return mapping
+```
+
+Multi-XML Regel:
+Wenn der Benutzer den Pfad zu `ld_all_cfg_001.xml` angibt, sollten alle weiteren XML-Dateien im selben Verzeichnis (wie `area_cfg_001.xml`) ebenfalls mit eingelesen werden, damit sowohl Geräte als auch Bereiche mit Klarnamen versorgt werden.
+
+Pfad-Auflösung in Home Assistant:
+- Samba / UI Pfad `/homeassistant/...` muss intern auf das tatsächliche Config-Verzeichnis `/config/...` gemapped werden.
+
+--------------------------------------------------------------------------------
+5. AUTOMATISCHE GERÄTEKLASSEN-ERKENNUNG (HOME ASSISTANT BINARY SENSORS)
+--------------------------------------------------------------------------------
+Die Priorisierung zur Ermittlung der Home Assistant `device_class` erfolgt anhand der REST-API-URL (`@self`), des `@type`-Arrays und des Klarnamens:
+
+1. Brand- / Rauchmelder:
+   - Bedingung: Pfad enthält "firedetector", `@type` enthält "IN.fireDetector.1", oder Name enthält "fire", "rauch", "bm_"
+   - HA Device Class: `smoke`
+2. Sabotage / Tamper:
+   - Bedingung: Pfad/Typ enthält "tamper", oder Name enthält "sabotage"
+   - HA Device Class: `tamper`
+3. Netzspannung:
+   - Bedingung: Pfad/Typ enthält "mains" / "IN.mains.1", oder Name enthält "ac", "netz"
+   - HA Device Class: `power`
+4. Batterien:
+   - Bedingung: Pfad/Typ enthält "battery" / "IN.battery.1", oder Name enthält "batterie"
+   - HA Device Class: `battery`
+5. Störungen / Ladefehler:
+   - Bedingung: Pfad/Typ enthält "groundfault", "batterycharger", oder Name enthält "erdung", "lade"
+   - HA Device Class: `problem`
+6. Gateways / LSN Bus:
+   - Bedingung: Pfad/Typ enthält "gateway"
+   - HA Device Class: `connectivity`
+7. Tür- / Fensterkontakte:
+   - Bedingung: Name enthält "tür", "door", "fenster", "window", "kontakt"
+   - HA Device Class: `door`
+8. Fallback (Einbruch- / Bewegungsmelder):
+   - HA Device Class: `motion`
+
+--------------------------------------------------------------------------------
+6. PROJEKTSTRUKTUR HACS COMPATIBILITY (HOME ASSISTANT INTEGRATION)
+--------------------------------------------------------------------------------
+Ordnerstruktur:
+custom_components/bosch_map5000/
+├── __init__.py          # Integration Lifecycle, DataUpdateCoordinator, Options Listener
+├── api.py               # Async HTTP Client mit Digest Auth & @cmd Payload Execution
+├── binary_sensor.py     # Binary Sensor Plattform (Melder, Systemfehler & Verbindungsstatus CONNECTIVITY)
+├── alarm_control_panel.py # Alarm Panel Plattform für Scharf/Unscharf Schaltung (AlarmControlPanelState)
+├── switch.py            # Switch Plattform für Chime, Enable/Disable, Output Control
+├── sensor.py            # Sensor Plattform (System Incidents & Verbindungsstatus "Connected"/"Not Connected")
+├── config_flow.py       # Configuration Flow & Options Flow UI
+├── const.py             # Domäne- & Konfigurations-Konstanten
+├── manifest.json        # HACS Manifest (domain: bosch_map5000, version, codeowners: ["@Felix2705"])
+├── parser.py            # Pfad-Resolver & Normalisierender XML/JSON/ZIP Parser
+├── strings.json         # UI Übersetzungsvorlage
+└── translations/
+    ├── de.json          # Deutsche Übersetzungen
+    └── en.json          # Englische Übersetzungen
+
+--------------------------------------------------------------------------------
+ZUSAMMENFASSUNG FÜR KI-MODELE:
+- API-Port: 443 HTTPS Digest Auth
+- Befehlsschlüssel: {"@cmd": "<BEFEHL>"}
+- Wichtige Befehle: "ARM", "DISARM", "ENABLE", "DISABLE", "ON", "OFF", "STARTCHIMEMODE", "STOPCHIMEMODE"
+- Übersetzungsquelle: Direkt per REST-API (`GET /config`, Fallback `GET /infrastructure`, zyklisch alle 300s) + optional `ld_all_cfg_001.xml` & `area_cfg_001.xml`
+- Normalisierungs-Key: Entfernen führender Nullen aus den Zahlenabschnitten der SIID!
